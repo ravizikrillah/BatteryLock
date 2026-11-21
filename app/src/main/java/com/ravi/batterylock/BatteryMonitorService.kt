@@ -23,10 +23,22 @@ class BatteryMonitorService : Service() {
     private fun wakeChargeLock() {
         runCatching {
             val wakeIntent = Intent("com.ravi.chargelock.WAKE_CHECK").apply {
-                setPackage("com.ravi.chargelock")
+                setPackage(BatteryLockState.CHARGELOCK_PACKAGE)
                 addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
             }
             sendBroadcast(wakeIntent)
+        }
+    }
+
+    private fun syncTargetToChargeLock(snapshot: BatterySnapshot) {
+        runCatching {
+            sendBroadcast(BatteryLockState.buildSyncTargetIntent(snapshot))
+        }
+    }
+
+    private fun clearTargetOnChargeLock() {
+        runCatching {
+            sendBroadcast(BatteryLockState.buildClearSyncIntent())
         }
     }
 
@@ -37,8 +49,13 @@ class BatteryMonitorService : Service() {
                     handleBatteryCheck(batteryIntent = intent)
                 }
                 Intent.ACTION_POWER_CONNECTED -> {
+                    // Strict second-0 commitment capture before ACTION_BATTERY_CHANGED fires
+                    handleBatteryCheck(forceConnected = true)
                     wakeChargeLock()
-                    // Notify LockActivity immediately for seamless green morph & handoff to ChargeLock
+                    // Re-sync shortly after ChargeLock wakes so UI receives dynamic target reliably
+                    mainHandler.postDelayed({ syncCurrentTargetIfActive() }, 250L)
+                    mainHandler.postDelayed({ syncCurrentTargetIfActive() }, 700L)
+                    // Notify LockActivity immediately for seamless color morph & handoff to ChargeLock
                     sendBroadcast(Intent(BatteryLockState.ACTION_HANDOFF_TO_CHARGELOCK).setPackage(packageName))
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> {
@@ -46,6 +63,9 @@ class BatteryMonitorService : Service() {
                     handleBatteryCheck(forceDisconnected = true)
                     mainHandler.postDelayed({ handleBatteryCheck() }, 200L)
                     mainHandler.postDelayed({ handleBatteryCheck() }, 550L)
+                }
+                BatteryLockState.ACTION_REQUEST_TARGET_SYNC -> {
+                    handleBatteryCheck()
                 }
                 Intent.ACTION_LOCALE_CHANGED -> {
                     startAsForeground()
@@ -65,6 +85,7 @@ class BatteryMonitorService : Service() {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(BatteryLockState.ACTION_REQUEST_TARGET_SYNC)
             addAction(Intent.ACTION_LOCALE_CHANGED)
             addAction(Intent.ACTION_SCREEN_ON)
         }
@@ -83,22 +104,39 @@ class BatteryMonitorService : Service() {
         return START_STICKY
     }
 
+    private fun syncCurrentTargetIfActive() {
+        if (packageManager.isPackageSuspended) return
+        val snapshot = BatteryLockState.evaluateAndUpdate(this)
+        if (snapshot.isCharging) {
+            syncTargetToChargeLock(snapshot)
+        }
+    }
+
     private fun handleBatteryCheck(
         batteryIntent: Intent? = null,
-        forceDisconnected: Boolean = false
+        forceDisconnected: Boolean = false,
+        forceConnected: Boolean = false
     ) {
         if (packageManager.isPackageSuspended) {
+            BatteryLockState.clearCommitment(this)
+            clearTargetOnChargeLock()
             stopSelf()
             return
         }
         val snapshot = BatteryLockState.evaluateAndUpdate(
             context = this,
             batteryIntent = batteryIntent,
-            forceDisconnectedOverride = forceDisconnected
+            forceDisconnectedOverride = forceDisconnected,
+            forceConnectedOverride = forceConnected
         )
 
-        if (snapshot.isCharging && !lastChargingSeen) {
-            wakeChargeLock()
+        if (snapshot.isCharging) {
+            if (!lastChargingSeen) {
+                wakeChargeLock()
+            }
+            syncTargetToChargeLock(snapshot)
+        } else if (lastChargingSeen) {
+            clearTargetOnChargeLock()
         }
         lastChargingSeen = snapshot.isCharging
 

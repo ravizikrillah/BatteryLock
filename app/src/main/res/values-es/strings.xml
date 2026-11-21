@@ -5,15 +5,18 @@
     <string name="under_target_message">La batería está en %1$d%%.\nNo desconectes aún, carga al menos hasta el %2$d%%.</string>
     <string name="charging_handoff_title">⚡ CARGANDO DISPOSITIVO</string>
     <string name="charging_handoff_message">El dispositivo se está cargando.\nDesconecta el cargador para usarlo.</string>
+    <string name="charging_handoff_target_title">⏳ OBJETIVO DE CARGA: %1$d%%</string>
+    <string name="charging_handoff_target_message">Espera hasta alcanzar el %1$d%%.\nLa pantalla se pondrá verde cuando puedas desconectar.</string>
     <string name="setup_title">Configuración de BatteryLock</string>
-    <string name="permission_request">Se necesita el permiso "Mostrar sobre otras apps" para bloquear la pantalla cuando la batería baje al 20%.</string>
+    <string name="permission_request">Se necesita el permiso "Mostrar sobre otras apps" para bloquear la pantalla con batería baja o si se desconecta antes del objetivo.</string>
     <string name="grant_overlay_button">Conceder Permiso</string>
     <string name="battery_opt_title">Optimización de Batería</string>
     <string name="battery_opt_message">Para mantener activo el protector de batería en segundo plano, excluye la app de la optimización de batería.</string>
     <string name="disable_battery_opt_button">Desactivar Optimización</string>
-    <string name="status_active_title">BatteryLock Activo (≤20% → 50%)</string>
-    <string name="status_active_message">Batería actual: %1$d%%\nSe bloquea automáticamente al ≤ 20% hasta cargarse al menos al 50%.</string>
-    <string name="notif_channel_name">Servicio BatteryLock (20% - 50%)</string>
+    <string name="status_active_title" formatted="false">BatteryLock Activo (≤20% | +20% → 80%)</string>
+    <string name="status_active_message">Batería actual: %1$d%%\nBloquea al ≤ 20%% (hasta 50%%) y al conectar bajo 80%% hasta min(80%%, inicio + 20%%).</string>
+    <string name="status_active_message_with_target">Batería actual: %1$d%% • Objetivo activo: %2$d%%\nSigue cargando hasta el %2$d%% para desbloquear.</string>
+    <string name="notif_channel_name">Servicio BatteryLock</string>
     <string name="notif_title">BatteryLock Activo</string>
-    <string name="notif_message">Protegiendo nivel mínimo de 20% (carga requerida hasta 50%).</string>
+    <string name="notif_message" formatted="false">Protegiendo mínimo 20% y objetivos dinámicos de carga (hasta 80%).</string>
 </resources>

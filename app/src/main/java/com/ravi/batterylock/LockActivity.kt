@@ -1,6 +1,5 @@
 package com.ravi.batterylock
 
-import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -10,7 +9,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -64,7 +62,9 @@ class LockActivity : ComponentActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val batteryLevel = mutableIntStateOf(20)
+    private val targetLevel = mutableIntStateOf(BatteryLockState.MIN_TARGET_THRESHOLD)
     private val isChargingHandoff = mutableStateOf(false)
+    private val isHandoffTargetPending = mutableStateOf(true)
     private var handoffScheduled = false
 
     private val stateReceiver = object : BroadcastReceiver() {
@@ -72,23 +72,28 @@ class LockActivity : ComponentActivity() {
             when (intent?.action) {
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val snap = BatteryLockState.evaluateAndUpdate(this@LockActivity, intent)
-                    batteryLevel.intValue = snap.level
+                    updateDisplayFromSnapshot(snap)
                     when {
                         !snap.mustChargeUntilTarget && !snap.isCharging -> unlockToHome()
-                        snap.isCharging -> triggerSeamlessChargeLockHandoff()
+                        snap.isCharging -> triggerSeamlessChargeLockHandoff(snap)
                         else -> cancelHandoffAndHoldLock()
                     }
                 }
                 Intent.ACTION_POWER_CONNECTED,
                 BatteryLockState.ACTION_HANDOFF_TO_CHARGELOCK -> {
-                    triggerSeamlessChargeLockHandoff()
+                    val snap = BatteryLockState.evaluateAndUpdate(
+                        this@LockActivity,
+                        forceConnectedOverride = true
+                    )
+                    updateDisplayFromSnapshot(snap)
+                    triggerSeamlessChargeLockHandoff(snap)
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> {
                     val snap = BatteryLockState.evaluateAndUpdate(
                         this@LockActivity,
                         forceDisconnectedOverride = true
                     )
-                    batteryLevel.intValue = snap.level
+                    updateDisplayFromSnapshot(snap)
                     if (snap.shouldLockScreen) {
                         cancelHandoffAndHoldLock()
                     } else {
@@ -97,6 +102,7 @@ class LockActivity : ComponentActivity() {
                 }
                 BatteryLockState.ACTION_UNLOCK_REACHED_TARGET -> {
                     val snap = BatteryLockState.evaluateAndUpdate(this@LockActivity)
+                    updateDisplayFromSnapshot(snap)
                     if (!snap.mustChargeUntilTarget && !snap.isCharging) {
                         unlockToHome()
                     }
@@ -105,16 +111,31 @@ class LockActivity : ComponentActivity() {
         }
     }
 
-    private fun triggerSeamlessChargeLockHandoff() {
+    private fun updateDisplayFromSnapshot(snap: BatterySnapshot) {
+        if (snap.level >= 0) {
+            batteryLevel.intValue = snap.level
+        }
+        targetLevel.intValue = snap.effectiveTarget
+        isHandoffTargetPending.value = snap.mustChargeUntilTarget
+    }
+
+    private fun triggerSeamlessChargeLockHandoff(snapshot: BatterySnapshot) {
         isChargingHandoff.value = true
+        isHandoffTargetPending.value = snapshot.mustChargeUntilTarget
         if (handoffScheduled) return
         handoffScheduled = true
 
-        // Send direct handoff signal to ChargeLock while morphing this screen to identical Green UI
+        // Sync dynamic target & send direct handoff signal to ChargeLock while morphing this screen
+        // into matching Amber (target pending) or Green (target satisfied) ChargeLock UI
         runCatching {
+            sendBroadcast(BatteryLockState.buildSyncTargetIntent(snapshot))
             sendBroadcast(
-                Intent("com.ravi.chargelock.OPEN_LOCK")
-                    .setPackage("com.ravi.chargelock")
+                Intent(BatteryLockState.CHARGELOCK_ACTION_OPEN_LOCK).apply {
+                    setPackage(BatteryLockState.CHARGELOCK_PACKAGE)
+                    putExtra(BatteryLockState.EXTRA_MUST_CHARGE, snapshot.mustChargeUntilTarget)
+                    putExtra(BatteryLockState.EXTRA_TARGET_LEVEL, snapshot.targetLevel)
+                    putExtra(BatteryLockState.EXTRA_ACHIEVED_TARGET, snapshot.achievedTargetToDisplay)
+                }
             )
             sendBroadcast(
                 Intent("com.ravi.chargelockv2.OPEN_LOCK")
@@ -159,7 +180,7 @@ class LockActivity : ComponentActivity() {
         overridePendingTransition(0, 0)
 
         val initialSnap = BatteryLockState.evaluateAndUpdate(this)
-        batteryLevel.intValue = initialSnap.level
+        updateDisplayFromSnapshot(initialSnap)
 
         if (!initialSnap.shouldLockScreen) {
             if (initialSnap.isCharging) {
@@ -197,7 +218,9 @@ class LockActivity : ComponentActivity() {
                 }
                 SeamlessBatteryLockScreen(
                     batteryLevel = batteryLevel.intValue,
-                    isChargingHandoff = isChargingHandoff.value
+                    targetLevel = targetLevel.intValue,
+                    isChargingHandoff = isChargingHandoff.value,
+                    isHandoffTargetPending = isHandoffTargetPending.value
                 )
             }
         }
@@ -268,7 +291,9 @@ class LockActivity : ComponentActivity() {
 @Composable
 fun SeamlessBatteryLockScreen(
     batteryLevel: Int,
-    isChargingHandoff: Boolean
+    targetLevel: Int,
+    isChargingHandoff: Boolean,
+    isHandoffTargetPending: Boolean
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "battery_lock_transition")
 
@@ -292,52 +317,77 @@ fun SeamlessBatteryLockScreen(
         label = "ring_sweep"
     )
 
-    // Smooth color morph between Low-Battery Red/Amber and ChargeLockV2 Green/Lime
+    // Traffic-light zero-flicker morph:
+    // Red (Unplugged Lock) -> Amber (Charging toward target) or Green (Already satisfied)
     val ringPrimary by animateColorAsState(
-        targetValue = if (isChargingHandoff) Color(0xFF00C853) else Color(0xFFFF1744),
+        targetValue = when {
+            !isChargingHandoff -> Color(0xFFFF1744)
+            isHandoffTargetPending -> Color(0xFFFFAB00)
+            else -> Color(0xFF00C853)
+        },
         animationSpec = tween(280),
         label = "ring_primary"
     )
     val ringSecondary by animateColorAsState(
-        targetValue = if (isChargingHandoff) Color(0xFFB2FF59) else Color(0xFFFF9100),
+        targetValue = when {
+            !isChargingHandoff -> Color(0xFFFF9100)
+            isHandoffTargetPending -> Color(0xFFFFEA00)
+            else -> Color(0xFFB2FF59)
+        },
         animationSpec = tween(280),
         label = "ring_secondary"
     )
     val iconTint by animateColorAsState(
-        targetValue = if (isChargingHandoff) Color.Yellow else Color(0xFFFF5252),
+        targetValue = when {
+            !isChargingHandoff -> Color(0xFFFF5252)
+            isHandoffTargetPending -> Color(0xFFFFD740)
+            else -> Color.Yellow
+        },
         animationSpec = tween(280),
         label = "icon_tint"
     )
     val badgeColor by animateColorAsState(
-        targetValue = if (isChargingHandoff) Color(0xFFB2FF59) else Color(0xFFFF6E40),
+        targetValue = when {
+            !isChargingHandoff -> Color(0xFFFF6E40)
+            isHandoffTargetPending -> Color(0xFFFFD740)
+            else -> Color(0xFFB2FF59)
+        },
         animationSpec = tween(280),
         label = "badge_color"
     )
 
     val headerText = when {
-        isChargingHandoff -> stringResource(id = R.string.charging_handoff_title)
-        batteryLevel <= BatteryLockState.LOW_THRESHOLD -> stringResource(id = R.string.low_battery_title)
-        else -> stringResource(id = R.string.under_target_title, BatteryLockState.TARGET_THRESHOLD)
+        isChargingHandoff && isHandoffTargetPending ->
+            stringResource(id = R.string.charging_handoff_target_title, targetLevel)
+        isChargingHandoff ->
+            stringResource(id = R.string.charging_handoff_title)
+        batteryLevel <= BatteryLockState.LOW_THRESHOLD ->
+            stringResource(id = R.string.low_battery_title)
+        else ->
+            stringResource(id = R.string.under_target_title, targetLevel)
     }
 
     val messageText = when {
-        isChargingHandoff -> stringResource(id = R.string.charging_handoff_message)
+        isChargingHandoff && isHandoffTargetPending ->
+            stringResource(id = R.string.charging_handoff_target_message, targetLevel)
+        isChargingHandoff ->
+            stringResource(id = R.string.charging_handoff_message)
         batteryLevel <= BatteryLockState.LOW_THRESHOLD ->
             stringResource(
                 id = R.string.low_battery_message,
                 batteryLevel,
-                BatteryLockState.TARGET_THRESHOLD
+                targetLevel
             )
         else ->
             stringResource(
                 id = R.string.under_target_message,
                 batteryLevel,
-                BatteryLockState.TARGET_THRESHOLD
+                targetLevel
             )
     }
 
     // Exact same geometry, sizes (220.dp, 60.dp, 54.sp, 48.dp spacer, 20.dp card padding)
-    // and #0F0F0F background as ChargeLockV2 for 100% seamless visual handoff
+    // and #0F0F0F background as ChargeLock for 100% seamless visual handoff
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = Color(0xFF0F0F0F)

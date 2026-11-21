@@ -36,6 +36,7 @@
                 <action android:name="android.intent.action.MY_PACKAGE_UNSUSPENDED" />
                 <action android:name="android.intent.action.BATTERY_LOW" />
                 <action android:name="com.ravi.batterylock.WAKE_CHECK" />
+                <action android:name="com.ravi.batterylock.REQUEST_TARGET_SYNC" />
             </intent-filter>
         </receiver>
 
@@ -66,7 +67,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Monitoring low battery threshold (20% to 50%) to enforce safe device charging for child safety" />
+                android:value="Monitoring battery thresholds (20% floor and dynamic charge commitments up to 80%) to enforce healthy device charging for child safety" />
         </service>
     </application>
 

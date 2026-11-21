@@ -6,15 +6,18 @@
     <string name="under_target_message">Battery is only at %1$d%%.\nKeep charging until it reaches at least %2$d%%.</string>
     <string name="charging_handoff_title">⚡ CHARGING IN PROGRESS</string>
     <string name="charging_handoff_message">Device is currently charging.\nUnplug the charger to use this device.</string>
+    <string name="charging_handoff_target_title">⏳ TARGET: %1$d%%</string>
+    <string name="charging_handoff_target_message">Keep charging until battery reaches %1$d%%.\nScreen will turn green when ready to unplug.</string>
     <string name="setup_title">BatteryLock Setup</string>
-    <string name="permission_request">BatteryLock needs "Display over other apps" permission to lock the screen when battery drops to 20% or below.</string>
+    <string name="permission_request">BatteryLock needs "Display over other apps" permission to lock the screen when battery is low or unplugged before reaching its charge target.</string>
     <string name="grant_overlay_button">Grant Overlay Permission</string>
     <string name="battery_opt_title">Battery Optimization</string>
-    <string name="battery_opt_message">To keep the 20% battery guard running reliably in the background, please exclude this app from battery optimization.</string>
+    <string name="battery_opt_message">To keep the battery guard running reliably in the background, please exclude this app from battery optimization.</string>
     <string name="disable_battery_opt_button">Disable Battery Optimization</string>
-    <string name="status_active_title">BatteryLock Active (≤20% → 50%)</string>
-    <string name="status_active_message">Current battery: %1$d%%\nAutomatically locks the screen at ≤ 20% until charged to at least 50%.</string>
-    <string name="notif_channel_name">BatteryLock Service (20% - 50%)</string>
+    <string name="status_active_title" formatted="false">BatteryLock Active (≤20% | +20% → 80%)</string>
+    <string name="status_active_message">Current battery: %1$d%%\nLocks at ≤ 20%% (to 50%%) and on any plug-in under 80%% until reaching min(80%%, start + 20%%).</string>
+    <string name="status_active_message_with_target">Current battery: %1$d%% • Active target: %2$d%%\nKeep charging until %2$d%% is reached to unlock cleanly.</string>
+    <string name="notif_channel_name">BatteryLock Service</string>
     <string name="notif_title">BatteryLock Active</string>
-    <string name="notif_message">Guarding minimum 20% battery threshold (charges up to 50%).</string>
+    <string name="notif_message" formatted="false">Guarding ≥20% floor &amp; anti-yo-yo charge targets (up to 80%).</string>
 </resources>

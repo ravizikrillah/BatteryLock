@@ -147,7 +147,18 @@ fun BatteryLockControl(modifier: Modifier = Modifier) {
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = stringResource(R.string.status_active_message, snapshot.level),
+                text = if (snapshot.mustChargeUntilTarget) {
+                    stringResource(
+                        R.string.status_active_message_with_target,
+                        snapshot.level.coerceAtLeast(0),
+                        snapshot.effectiveTarget
+                    )
+                } else {
+                    stringResource(
+                        R.string.status_active_message,
+                        snapshot.level.coerceAtLeast(0)
+                    )
+                },
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyMedium
             )
